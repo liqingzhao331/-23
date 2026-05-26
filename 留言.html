@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>匿名留言墙</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+        }
+
+        body {
+            background: #f7f8fa;
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+
+        .header h1 {
+            font-size: 26px;
+            color: #222;
+            margin-bottom: 8px;
+        }
+
+        .header p {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .input-card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 2px 15px rgba(0,0,0,0.05);
+            margin-bottom: 25px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 110px;
+            border: 1px solid #eee;
+            border-radius: 12px;
+            padding: 15px;
+            font-size: 15px;
+            resize: none;
+            outline: none;
+            margin-bottom: 10px;
+        }
+
+        textarea:focus {
+            border-color: #409eff;
+        }
+
+        .word-limit {
+            text-align: right;
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 10px;
+        }
+
+        .upload-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .upload-btn {
+            color: #409eff;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        #preview {
+            max-width: 100px;
+            max-height: 100px;
+            border-radius: 8px;
+            display: none;
+            object-fit: cover;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #409eff;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:active {
+            background: #337ecc;
+        }
+
+        .message-wall {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .message-card {
+            background: white;
+            border-radius: 14px;
+            padding: 16px;
+            box-shadow: 0 1px 8px rgba(0,0,0,0.04);
+        }
+
+        .msg-content {
+            font-size: 15px;
+            color: #333;
+            line-height: 1.5;
+            margin-bottom: 8px;
+            word-break: break-all;
+        }
+
+        .msg-img {
+            max-width: 100%;
+            max-height: 240px;
+            border-radius: 10px;
+            margin: 8px 0;
+            object-fit: cover;
+        }
+
+        .msg-time {
+            font-size: 12px;
+            color: #999;
+            text-align: right;
+        }
+
+        .empty {
+            text-align: center;
+            color: #aaa;
+            padding: 40px 0;
+        }
+
+        #exportBtn {
+            margin-top: 10px;
+            background: #e6a23c;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <h1>💬 匿名留言墙</h1>
+        <p>所有人可见 · 无需登录 · 完全匿名</p>
+    </div>
+
+    <div class="input-card">
+        <textarea id="content" maxlength="200" placeholder="写下你想说的话..."></textarea>
+        <div class="word-limit" id="wordCount">0/200字</div>
+
+        <div class="upload-row">
+            <div class="upload-btn" onclick="document.getElementById('imgFile').click()">🖼️ 上传图片（可选）</div>
+            <img id="preview">
+            <input type="file" id="imgFile" accept="image/*" style="display:none" onchange="previewImg()">
+        </div>
+
+        <button onclick="submitMsg()">发布留言</button>
+        <button id="exportBtn" onclick="exportExcel()">导出留言统计</button>
+    </div>
+
+    <div id="msgWall" class="message-wall"></div>
+
+    <script>
+        // ==============================================
+        // 【云端互通版】所有人发的留言，所有人都能看见
+        // ==============================================
+        const API = "https://api.npoint.io/9e112e7bdb5892e1a2d2";
+        const MAX_WORDS = 200;
+
+        // 字数统计
+        document.getElementById("content").addEventListener("input", () => {
+            const len = document.getElementById("content").value.length;
+            document.getElementById("wordCount").innerText = `${len}/${MAX_WORDS}字`;
+        });
+
+        // 预览图片
+        function previewImg() {
+            const file = document.getElementById("imgFile").files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = document.getElementById("preview");
+                img.src = e.target.result;
+                img.style.display = "block";
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // 提交留言
+        async function submitMsg() {
+            const content = document.getElementById("content").value.trim();
+            const file = document.getElementById("imgFile").files[0];
+            if (!content && !file) {
+                alert("请输入内容或上传图片");
+                return;
+            }
+
+            const msg = {
+                time: new Date().toLocaleString(),
+                content: content,
+                img: ""
+            };
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = async e => {
+                    msg.img = e.target.result;
+                    await saveToCloud(msg);
+                };
+                reader.readAsDataURL(file);
+            } else {
+                await saveToCloud(msg);
+            }
+        }
+
+        // 保存到云端
+        async function saveToCloud(newMsg) {
+            try {
+                let res = await fetch(API);
+                let data = await res.json();
+                if (!data.messages) data.messages = [];
+                data.messages.unshift(newMsg);
+
+                await fetch(API, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(data)
+                });
+
+                alert("发布成功！");
+                resetInput();
+                renderWall();
+            } catch (err) {
+                alert("发布失败，请稍后再试");
+            }
+        }
+
+        // 清空输入
+        function resetInput() {
+            document.getElementById("content").value = "";
+            document.getElementById("wordCount").innerText = "0/200字";
+            document.getElementById("imgFile").value = "";
+            document.getElementById("preview").style.display = "none";
+        }
+
+        // 渲染留言墙
+        async function renderWall() {
+            const container = document.getElementById("msgWall");
+            try {
+                let res = await fetch(API);
+                let data = await res.json();
+                let msgs = data.messages || [];
+
+                if (msgs.length === 0) {
+                    container.innerHTML = '<div class="empty">暂无留言，快来抢沙发～</div>';
+                    return;
+                }
+
+                let html = "";
+                msgs.forEach(item => {
+                    html += `
+                    <div class="message-card">
+                        <div class="msg-content">${item.content || ""}</div>
+                        ${item.img ? `<img src="${item.img}" class="msg-img">` : ""}
+                        <div class="msg-time">${item.time}</div>
+                    </div>`;
+                });
+                container.innerHTML = html;
+            } catch (err) {
+                container.innerHTML = '<div class="empty">加载失败，请刷新重试</div>';
+            }
+        }
+
+        // 导出Excel
+        async function exportExcel() {
+            let res = await fetch(API);
+            let data = await res.json();
+            let msgs = data.messages || [];
+            if (msgs.length === 0) { alert("暂无数据"); return; }
+            let csv = "时间,内容\n";
+            msgs.forEach(m => {
+                let c = (m.content || "").replace(/,/g, "，");
+                csv += `${m.time},"${c}"\n`;
+            });
+            const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csv], { type: "text/csv;charset=utf-8" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = "留言墙统计.csv";
+            a.click();
+        }
+
+        // 显示导出按钮（控制台输入 showExport() 即可）
+        window.showExport = () => {
+            document.getElementById("exportBtn").style.display = "block";
+        };
+
+        // 初始化
+        renderWall();
+    </script>
+</body>
+</html>
